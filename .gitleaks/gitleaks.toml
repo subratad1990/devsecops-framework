@@ -1,0 +1,164 @@
+# Gitleaks Configuration
+# Covers standard secrets + AI/ML API keys
+# CIS Benchmark: Secret Management Controls
+
+title = "Zapp DevSecOps - Gitleaks Config"
+
+[extend]
+# Extend the default gitleaks ruleset
+useDefault = true
+
+# =============================================
+# STANDARD SECRET RULES
+# =============================================
+
+[[rules]]
+id = "aws-access-key"
+description = "AWS Access Key ID"
+regex = '''AKIA[0-9A-Z]{16}'''
+tags = ["aws", "secret", "critical"]
+
+  [[rules.allowlist]]
+  regexes = ['''AKIAIOSFODNN7EXAMPLE''', '''EXAMPLE''']
+
+[[rules]]
+id = "aws-secret-key"
+description = "AWS Secret Access Key"
+regex = '''(?i)aws.{0,20}['"][0-9a-zA-Z/+]{40}['"]'''
+tags = ["aws", "secret", "critical"]
+
+[[rules]]
+id = "azure-subscription-key"
+description = "Azure Subscription Key"
+regex = '''(?i)(azure|az).{0,20}['"][0-9a-f]{32}['"]'''
+tags = ["azure", "secret", "critical"]
+
+[[rules]]
+id = "azure-connection-string"
+description = "Azure Connection String"
+regex = '''DefaultEndpointsProtocol=https;AccountName=[^;]+;AccountKey=[a-zA-Z0-9+/=]{88}'''
+tags = ["azure", "storage", "critical"]
+
+[[rules]]
+id = "azure-sas-token"
+description = "Azure SAS Token"
+regex = '''(?i)sig=[a-zA-Z0-9%]{43,}'''
+tags = ["azure", "sas", "high"]
+
+# =============================================
+# AI / ML API KEY RULES
+# =============================================
+
+[[rules]]
+id = "openai-api-key"
+description = "OpenAI API Key"
+regex = '''sk-[a-zA-Z0-9]{32,48}'''
+tags = ["openai", "ai", "critical"]
+
+  [[rules.allowlist]]
+  regexes = ['''sk-XXXX''', '''sk-placeholder''', '''sk-example''']
+
+[[rules]]
+id = "openai-org-key"
+description = "OpenAI Organization Key"
+regex = '''org-[a-zA-Z0-9]{24}'''
+tags = ["openai", "ai", "high"]
+
+[[rules]]
+id = "azure-openai-key"
+description = "Azure OpenAI API Key"
+regex = '''(?i)(azure.openai|aoai|azure_openai).{0,30}['"][a-f0-9]{32}['"]'''
+tags = ["azure", "openai", "ai", "critical"]
+
+[[rules]]
+id = "huggingface-token"
+description = "HuggingFace API Token"
+regex = '''hf_[a-zA-Z0-9]{37}'''
+tags = ["huggingface", "ai", "critical"]
+
+  [[rules.allowlist]]
+  regexes = ['''hf_XXXX''', '''hf_placeholder''', '''hf_example''']
+
+[[rules]]
+id = "anthropic-api-key"
+description = "Anthropic Claude API Key"
+regex = '''sk-ant-[a-zA-Z0-9\-]{90,110}'''
+tags = ["anthropic", "ai", "critical"]
+
+  [[rules.allowlist]]
+  regexes = ['''sk-ant-XXXX''', '''sk-ant-placeholder''']
+
+[[rules]]
+id = "cohere-api-key"
+description = "Cohere API Key"
+regex = '''(?i)(cohere).{0,20}['"][a-zA-Z0-9]{40}['"]'''
+tags = ["cohere", "ai", "high"]
+
+[[rules]]
+id = "replicate-api-key"
+description = "Replicate API Key"
+regex = '''r8_[a-zA-Z0-9]{37}'''
+tags = ["replicate", "ai", "high"]
+
+[[rules]]
+id = "mistral-api-key"
+description = "Mistral AI API Key"
+regex = '''(?i)(mistral).{0,20}['"][a-zA-Z0-9]{32,}['"]'''
+tags = ["mistral", "ai", "high"]
+
+[[rules]]
+id = "wandb-api-key"
+description = "Weights & Biases API Key (ML experiment tracking)"
+regex = '''(?i)(wandb|weights.biases).{0,20}['"][a-f0-9]{40}['"]'''
+tags = ["wandb", "mlops", "high"]
+
+[[rules]]
+id = "mlflow-tracking-token"
+description = "MLflow Tracking Token"
+regex = '''(?i)(mlflow).{0,20}['"][a-zA-Z0-9\-_]{20,}['"]'''
+tags = ["mlflow", "mlops", "medium"]
+
+# =============================================
+# KUBERNETES / INFRASTRUCTURE SECRETS
+# =============================================
+
+[[rules]]
+id = "kubernetes-secret"
+description = "Kubernetes Service Account Token"
+regex = '''(?i)kubectl.{0,50}['"][A-Za-z0-9_\-\.]{100,}['"]'''
+tags = ["kubernetes", "k8s", "critical"]
+
+[[rules]]
+id = "terraform-cloud-token"
+description = "Terraform Cloud API Token"
+regex = '''(?i)(terraform|tf).{0,20}['"][a-zA-Z0-9\.]{14}\.[a-zA-Z0-9]{6,8}['"]'''
+tags = ["terraform", "iac", "high"]
+
+[[rules]]
+id = "private-key-pem"
+description = "RSA/EC Private Key"
+regex = '''-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----'''
+tags = ["crypto", "key", "critical"]
+
+# =============================================
+# GLOBAL ALLOWLIST
+# =============================================
+
+[allowlist]
+description = "Global allowlist for test/example values"
+regexes = [
+  '''CHANGE_ME''',
+  '''YOUR_KEY_HERE''',
+  '''<YOUR.*KEY>''',
+  '''example\.com''',
+  '''placeholder''',
+  '''dummy''',
+  '''test_secret''',
+  '''fake_key'''
+]
+paths = [
+  '''(.*\.md)''',
+  '''(.*test.*)''',
+  '''(.*mock.*)''',
+  '''(.*fixture.*)'''
+]
