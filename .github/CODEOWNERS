@@ -1,0 +1,49 @@
+# CODEOWNERS
+# Defines required reviewers for different parts of the codebase
+# CIS Control: CIS-GH-1.2 - Required PR Reviews
+# GitHub enforces these reviews before any PR can be merged
+
+# =============================================
+# DEFAULT - All files require DevSecOps review
+# =============================================
+* @Zappsec/devsecops-reviewers
+
+# =============================================
+# PIPELINE FILES - Require security team review
+# =============================================
+.github/workflows/            @Zappsec/devsecops-reviewers @Zappsec/security-team
+.github/dependabot.yml        @Zappsec/devsecops-reviewers @Zappsec/security-team
+.github/CODEOWNERS            @Zappsec/devsecops-reviewers @Zappsec/security-team
+
+# =============================================
+# SECURITY CONFIGS - Require security team review
+# =============================================
+.gitleaks/                    @Zappsec/security-team
+.checkov/                     @Zappsec/security-team
+policies/                     @Zappsec/security-team @Zappsec/devsecops-reviewers
+
+# =============================================
+# TERRAFORM - Require infra team + security
+# =============================================
+terraform/                    @Zappsec/infra-team @Zappsec/security-team
+
+# =============================================
+# HELM CHARTS - Require infra team + security
+# =============================================
+helm/                         @Zappsec/infra-team @Zappsec/security-team
+
+# =============================================
+# AI WORKLOADS - Require AI + security teams
+# =============================================
+ai/                           @Zappsec/ai-team @Zappsec/security-team
+
+# =============================================
+# SCRIPTS - Require security team review
+# =============================================
+scripts/                      @Zappsec/security-team
+
+# =============================================
+# COMPLIANCE DOCS - Require security + management
+# =============================================
+SECURITY.md                   @Zappsec/security-team
+COMPLIANCE.md                 @Zappsec/security-team
