@@ -1,0 +1,101 @@
+# AI Model Allowlist Policy
+# Defines approved model sources, organizations, and SHA256 checksums
+# Used by hf-source-verify.sh and ci-security.yml/ai-supply-chain job
+# CIS Control: AI Supply Chain - Model Integrity
+
+# =============================================
+# APPROVED MODEL ORGANIZATIONS (HuggingFace Hub)
+# =============================================
+# Models from these organizations are approved for use
+# Any model NOT from an approved org requires explicit model approval below
+
+approved_organizations:
+  - "microsoft"        # Azure AI / Phi models
+  - "openai"           # OpenAI models on HF
+  - "meta-llama"       # Meta Llama models
+  - "mistralai"        # Mistral models
+  - "google"           # Google models (Gemma, etc.)
+  - "huggingface"      # HuggingFace official models
+  - "sentence-transformers"  # Embedding models
+  - "BAAI"             # BGE embedding models
+
+# =============================================
+# EXPLICITLY APPROVED MODELS
+# =============================================
+# Format: organization/model-name
+# Add models here after security review
+
+approved_models:
+  # Microsoft
+  - "microsoft/Phi-3-mini-4k-instruct"
+  - "microsoft/Phi-3-medium-4k-instruct"
+  - "microsoft/phi-2"
+
+  # Meta Llama
+  - "meta-llama/Llama-3-8B-Instruct"
+  - "meta-llama/Llama-3-70B-Instruct"
+  - "meta-llama/Meta-Llama-3.1-8B-Instruct"
+
+  # Mistral
+  - "mistralai/Mistral-7B-Instruct-v0.3"
+  - "mistralai/Mixtral-8x7B-Instruct-v0.1"
+
+  # Embeddings
+  - "sentence-transformers/all-MiniLM-L6-v2"
+  - "sentence-transformers/all-mpnet-base-v2"
+  - "BAAI/bge-large-en-v1.5"
+  - "BAAI/bge-m3"
+
+# =============================================
+# BLOCKED MODEL FORMATS
+# =============================================
+# These formats allow arbitrary code execution on load
+# ModelScan will flag these - use .safetensors instead
+
+blocked_formats:
+  - ".pkl"             # Pickle files - arbitrary code execution on load
+  - ".pickle"          # Pickle files
+  - ".pt"              # PyTorch pickle format (prefer .safetensors)
+  - ".pth"             # PyTorch checkpoint (prefer .safetensors)
+
+# Allowed formats (verified safe)
+allowed_formats:
+  - ".safetensors"     # Safe - no arbitrary code execution
+  - ".onnx"            # Safe - standardized format
+  - ".gguf"            # Safe - GGML format
+  - ".bin"             # Safe only if from approved source
+
+# =============================================
+# MODEL CHECKSUMS (SHA256)
+# =============================================
+# Add SHA256 checksums of approved model files here
+# Run: sha256sum <model_file> to get checksum
+# These are verified by hf-source-verify.sh
+
+model_checksums: {}
+# Example:
+# model_checksums:
+#   model.safetensors: "abc123..."
+#   config.json: "def456..."
+
+# =============================================
+# SCAN POLICY
+# =============================================
+
+scan_policy:
+  # Block pipeline if malicious model file found
+  block_on_malicious: true
+
+  # Block pipeline if model not from approved org/list
+  block_on_unapproved_source: false  # warn only in initial rollout
+
+  # Block pipeline if using blocked format
+  block_on_blocked_format: true
+
+  # Warn if no checksum registered for a model file
+  warn_on_missing_checksum: true
+
+  # Severity level for ModelScan findings
+  block_severity:
+    - CRITICAL
+    - HIGH
