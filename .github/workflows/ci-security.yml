@@ -1,0 +1,333 @@
+name: CI Security Pipeline
+
+on:
+  pull_request:
+    branches:
+      - main
+      - master
+  push:
+    branches:
+      - 'feature/**'
+      - 'fix/**'
+      - 'release/**'
+      - 'hotfix/**'
+  workflow_call:
+    inputs:
+      deployment-mode:
+        description: 'Deployment mode: infra | ai | app | all'
+        required: false
+        default: 'infra'
+        type: string
+      languages:
+        description: 'Comma-separated CodeQL languages (python,javascript,typescript,go)'
+        required: false
+        default: 'python,javascript'
+        type: string
+      iac-paths:
+        description: 'Comma-separated paths to IaC directories'
+        required: false
+        default: './terraform,./helm'
+        type: string
+      model-source:
+        description: 'AI model source: huggingface | azure-registry | local'
+        required: false
+        default: 'huggingface'
+        type: string
+    secrets:
+      GITLEAKS_LICENSE:
+        required: false
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: write
+  actions: read
+
+env:
+  DEPLOYMENT_MODE: ${{ inputs.deployment-mode || 'infra' }}
+
+jobs:
+  # -------------------------------------------------------
+  # JOB 1: Branch Policy Enforcement
+  # -------------------------------------------------------
+  branch-policy:
+    name: Branch Policy Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Enforce branch naming convention
+        run: |
+          BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
+          echo "Branch: $BRANCH"
+
+          if [[ "$BRANCH" == "main" || "$BRANCH" == "master" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+              echo "ERROR: Direct push to $BRANCH is not allowed. Use a PR."
+              exit 1
+            fi
+          fi
+
+          if [[ "$BRANCH" =~ ^(feature|fix|release|hotfix)/.+ ]]; then
+            echo "Branch name '$BRANCH' is valid."
+          elif [[ "$BRANCH" == "main" || "$BRANCH" == "master" ]]; then
+            echo "Protected branch - PR workflow only."
+          else
+            echo "ERROR: Branch '$BRANCH' does not follow naming convention."
+            echo "Expected: feature/*, fix/*, release/*, hotfix/*"
+            exit 1
+          fi
+
+  # -------------------------------------------------------
+  # JOB 2: Secrets Scanning (Gitleaks)
+  # -------------------------------------------------------
+  secrets-scan:
+    name: Secrets Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    needs: branch-policy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+        with:
+          args: --config=.gitleaks/gitleaks.toml --report-format=sarif --report-path=gitleaks-results.sarif
+
+      - name: Upload Gitleaks SARIF to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: gitleaks-results.sarif
+          category: secrets-scan
+
+      - name: Upload scan artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitleaks-results
+          path: gitleaks-results.sarif
+
+  # -------------------------------------------------------
+  # JOB 3: SAST - CodeQL
+  # -------------------------------------------------------
+  sast-codeql:
+    name: SAST - CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    needs: branch-policy
+    if: contains(fromJson('["ai","app","all"]'), inputs.deployment-mode || 'all')
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript, go]
+    permissions:
+      security-events: write
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended,security-and-quality
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: sast-${{ matrix.language }}
+
+  # -------------------------------------------------------
+  # JOB 4: IaC Scanning (Checkov)
+  # -------------------------------------------------------
+  iac-scan:
+    name: IaC Scan (Checkov)
+    runs-on: ubuntu-latest
+    needs: branch-policy
+    if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode || 'infra')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python for Checkov
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Checkov
+        run: pip install checkov
+
+      - name: Run Checkov on Terraform
+        run: |
+          if [ -d "./terraform" ]; then
+            checkov -d ./terraform \
+              --config-file .checkov/config.yml \
+              --output sarif \
+              --output-file-path checkov-terraform.sarif \
+              --framework terraform \
+              --soft-fail || true
+          else
+            echo "No terraform directory found, skipping"
+            echo '{"runs":[]}' > checkov-terraform.sarif
+          fi
+
+      - name: Run Checkov on Helm
+        run: |
+          if [ -d "./helm" ]; then
+            checkov -d ./helm \
+              --config-file .checkov/config.yml \
+              --output sarif \
+              --output-file-path checkov-helm.sarif \
+              --framework helm \
+              --soft-fail || true
+          else
+            echo "No helm directory found, skipping"
+            echo '{"runs":[]}' > checkov-helm.sarif
+          fi
+
+      - name: Run Checkov on Dockerfiles
+        run: |
+          checkov -d . \
+            --config-file .checkov/config.yml \
+            --output sarif \
+            --output-file-path checkov-docker.sarif \
+            --framework dockerfile \
+            --soft-fail || true
+
+      - name: Upload Checkov SARIF reports
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: checkov-terraform.sarif
+          category: iac-terraform
+
+      - name: Upload Helm SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: checkov-helm.sarif
+          category: iac-helm
+
+      - name: Upload checkov artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checkov-results
+          path: |
+            checkov-terraform.sarif
+            checkov-helm.sarif
+            checkov-docker.sarif
+
+  # -------------------------------------------------------
+  # JOB 5: AI Supply Chain (ai, all modes only)
+  # -------------------------------------------------------
+  ai-supply-chain:
+    name: AI Supply Chain Scan
+    runs-on: ubuntu-latest
+    needs: branch-policy
+    if: contains(fromJson('["ai","all"]'), inputs.deployment-mode || 'infra')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install AI security tools
+        run: |
+          pip install modelscan presidio-analyzer presidio-anonymizer
+          python -m spacy download en_core_web_lg || true
+
+      - name: Scan model files (ModelScan)
+        run: |
+          find . -type f \( -name "*.pt" -o -name "*.pth" -o -name "*.pkl" \
+            -o -name "*.onnx" -o -name "*.safetensors" -o -name "*.gguf" \) \
+            ! -path "./.git/*" > model_files.txt || true
+
+          if [ -s model_files.txt ]; then
+            echo "Scanning model files with ModelScan..."
+            modelscan --path . --output-format json > modelscan-results.json || true
+          else
+            echo "No model files found"
+            echo '{"summary":"no_model_files_found","issues":[]}' > modelscan-results.json
+          fi
+
+      - name: Scan for PII in datasets (Presidio)
+        run: bash scripts/dataset-pii-scan.sh
+
+      - name: Verify HuggingFace model sources
+        if: inputs.model-source == 'huggingface' || inputs.model-source == ''
+        run: bash scripts/hf-source-verify.sh
+
+      - name: Upload AI scan results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-supply-chain-results
+          path: |
+            modelscan-results.json
+            pii-scan-results.json
+
+  # -------------------------------------------------------
+  # JOB 6: Security Gate (blocks on CRITICAL/HIGH)
+  # -------------------------------------------------------
+  security-gate:
+    name: Security Gate
+    runs-on: ubuntu-latest
+    needs:
+      - secrets-scan
+      - iac-scan
+    if: always()
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all scan artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: scan-results/
+
+      - name: Evaluate severity gate
+        run: bash scripts/severity-gate.sh scan-results/
+
+      - name: Post PR security summary
+        uses: actions/github-script@v7
+        if: github.event_name == 'pull_request' && always()
+        with:
+          script: |
+            const secretsResult = '${{ needs.secrets-scan.result }}';
+            const iacResult = '${{ needs.iac-scan.result }}';
+
+            const icon = (r) => r === 'success' ? '✅' : r === 'skipped' ? '⏭️' : '❌';
+
+            const body = [
+              '## 🔒 Security Scan Summary',
+              '',
+              '| Scan | Status |',
+              '|---|---|',
+              `| Secrets Scan (Gitleaks) | ${icon(secretsResult)} ${secretsResult} |`,
+              `| IaC Scan (Checkov) | ${icon(iacResult)} ${iacResult} |`,
+              '',
+              '> 📋 Full findings available in the [GitHub Security tab](../security/code-scanning)',
+              '> ⚠️ CRITICAL or HIGH findings will block this PR from merging.',
+            ].join('\n');
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body
+            });
