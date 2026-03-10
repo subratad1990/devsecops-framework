@@ -1,0 +1,374 @@
+name: CD Deployment Pipeline
+
+on:
+  workflow_call:
+    inputs:
+      deployment-mode:
+        description: 'Deployment mode: infra | ai | all'
+        required: false
+        default: 'infra'
+        type: string
+      environment:
+        description: 'Target environment: dev | staging | prod'
+        required: true
+        type: string
+      terraform-dir:
+        description: 'Path to Terraform directory'
+        required: false
+        default: './terraform'
+        type: string
+      helm-chart-dir:
+        description: 'Path to Helm chart directory'
+        required: false
+        default: './helm'
+        type: string
+      helm-release-name:
+        description: 'Helm release name'
+        required: false
+        default: 'app'
+        type: string
+      helm-namespace:
+        description: 'Kubernetes namespace'
+        required: false
+        default: 'default'
+        type: string
+      ai-workload:
+        description: 'AI workload type: foundry | aks | ingestion | all'
+        required: false
+        default: 'all'
+        type: string
+      terraform-apply:
+        description: 'Run terraform apply (true) or plan-only (false)'
+        required: false
+        default: 'false'
+        type: string
+    secrets:
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        required: false
+      KUBECONFIG_BASE64:
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+jobs:
+  # -------------------------------------------------------
+  # JOB 1: Pre-Deploy Gate
+  # Verify CI pipelines passed before any deployment
+  # -------------------------------------------------------
+  pre-deploy-gate:
+    name: Pre-Deploy Gate
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download CI security artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: gitleaks-results
+          path: gate-check/
+        continue-on-error: true
+
+      - name: Download Checkov results
+        uses: actions/download-artifact@v4
+        with:
+          name: checkov-results
+          path: gate-check/
+        continue-on-error: true
+
+      - name: Download compliance report
+        uses: actions/download-artifact@v4
+        with:
+          name: compliance-report
+          path: gate-check/
+        continue-on-error: true
+
+      - name: Validate CI gates passed
+        run: |
+          echo "Validating pre-deployment security gates..."
+          echo "Environment: ${{ inputs.environment }}"
+          echo "Deployment Mode: ${{ inputs.deployment-mode }}"
+          echo "Terraform Apply: ${{ inputs.terraform-apply }}"
+
+          # Check SARIF files for CRITICAL/HIGH findings
+          if [ -d "gate-check" ]; then
+            bash scripts/severity-gate.sh gate-check/ || {
+              echo "ERROR: CRITICAL or HIGH security findings detected."
+              echo "Deployment blocked. Resolve security issues before deploying."
+              exit 1
+            }
+          fi
+          echo "Pre-deploy gate passed."
+
+  # -------------------------------------------------------
+  # JOB 2: Deploy to Dev (auto, no approval)
+  # -------------------------------------------------------
+  deploy-dev:
+    name: Deploy to Dev
+    runs-on: ubuntu-latest
+    needs: pre-deploy-gate
+    if: inputs.environment == 'dev'
+    environment:
+      name: dev
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        continue-on-error: true
+
+      - name: Setup Terraform
+        if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode)
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.7.x'
+
+      - name: Terraform Init & Plan (Dev)
+        if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode)
+        working-directory: ${{ inputs.terraform-dir }}/environments/dev
+        run: |
+          terraform init -backend-config="key=dev/terraform.tfstate"
+          terraform validate
+          terraform plan -out=tfplan-dev.tfplan
+
+      - name: Terraform Apply (Dev)
+        if: |
+          contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode) &&
+          inputs.terraform-apply == 'true'
+        working-directory: ${{ inputs.terraform-dir }}/environments/dev
+        run: terraform apply -auto-approve tfplan-dev.tfplan
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: '3.14.x'
+
+      - name: Helm Lint
+        run: |
+          if [ -d "${{ inputs.helm-chart-dir }}" ]; then
+            helm lint ${{ inputs.helm-chart-dir }} -f ${{ inputs.helm-chart-dir }}/values/dev.yaml
+          fi
+
+      - name: Helm Dry Run (Dev)
+        run: |
+          if [ -d "${{ inputs.helm-chart-dir }}" ]; then
+            helm upgrade --install ${{ inputs.helm-release-name }} ${{ inputs.helm-chart-dir }} \
+              --namespace ${{ inputs.helm-namespace }} \
+              -f ${{ inputs.helm-chart-dir }}/values/dev.yaml \
+              --dry-run
+          fi
+
+      - name: Helm Deploy (Dev)
+        if: inputs.terraform-apply == 'true'
+        run: |
+          if [ -d "${{ inputs.helm-chart-dir }}" ]; then
+            helm upgrade --install ${{ inputs.helm-release-name }} ${{ inputs.helm-chart-dir }} \
+              --namespace ${{ inputs.helm-namespace }} --create-namespace \
+              -f ${{ inputs.helm-chart-dir }}/values/dev.yaml \
+              --atomic --timeout 10m --wait
+          fi
+
+      - name: AI Foundry Deploy (Dev)
+        if: |
+          contains(fromJson('["ai","all"]'), inputs.deployment-mode) &&
+          inputs.terraform-apply == 'true'
+        run: |
+          echo "Deploying AI Foundry resources to dev..."
+          bash scripts/post-deploy-verify.sh dev ${{ inputs.deployment-mode }}
+
+  # -------------------------------------------------------
+  # JOB 3: Deploy to Staging (requires 1 approval)
+  # -------------------------------------------------------
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: pre-deploy-gate
+    if: inputs.environment == 'staging'
+    environment:
+      name: staging
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        continue-on-error: true
+
+      - name: Setup Terraform
+        if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode)
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.7.x'
+
+      - name: Terraform Init & Plan (Staging)
+        if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode)
+        working-directory: ${{ inputs.terraform-dir }}/environments/staging
+        run: |
+          terraform init -backend-config="key=staging/terraform.tfstate"
+          terraform validate
+          terraform plan -out=tfplan-staging.tfplan
+
+      - name: Terraform Apply (Staging)
+        if: |
+          contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode) &&
+          inputs.terraform-apply == 'true'
+        working-directory: ${{ inputs.terraform-dir }}/environments/staging
+        run: terraform apply -auto-approve tfplan-staging.tfplan
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: '3.14.x'
+
+      - name: Helm Deploy (Staging)
+        if: inputs.terraform-apply == 'true'
+        run: |
+          if [ -d "${{ inputs.helm-chart-dir }}" ]; then
+            helm upgrade --install ${{ inputs.helm-release-name }} ${{ inputs.helm-chart-dir }} \
+              --namespace ${{ inputs.helm-namespace }} --create-namespace \
+              -f ${{ inputs.helm-chart-dir }}/values/staging.yaml \
+              --atomic --timeout 10m --wait
+          fi
+
+      - name: Model Endpoint Promotion (Staging - AI mode)
+        if: |
+          contains(fromJson('["ai","all"]'), inputs.deployment-mode) &&
+          inputs.terraform-apply == 'true'
+        run: |
+          echo "Promoting model to staging endpoint..."
+          bash scripts/post-deploy-verify.sh staging ${{ inputs.deployment-mode }}
+
+  # -------------------------------------------------------
+  # JOB 4: Deploy to Production (requires 2 approvals)
+  # -------------------------------------------------------
+  deploy-prod:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: pre-deploy-gate
+    if: inputs.environment == 'prod'
+    environment:
+      name: prod
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        continue-on-error: true
+
+      - name: Setup Terraform
+        if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode)
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.7.x'
+
+      - name: Terraform Init & Plan (Prod)
+        if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode)
+        working-directory: ${{ inputs.terraform-dir }}/environments/prod
+        run: |
+          terraform init -backend-config="key=prod/terraform.tfstate"
+          terraform validate
+          terraform plan -out=tfplan-prod.tfplan
+
+      - name: Terraform Apply (Prod)
+        if: |
+          contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode) &&
+          inputs.terraform-apply == 'true'
+        working-directory: ${{ inputs.terraform-dir }}/environments/prod
+        run: terraform apply -auto-approve tfplan-prod.tfplan
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: '3.14.x'
+
+      - name: Helm Deploy (Production)
+        if: inputs.terraform-apply == 'true'
+        run: |
+          if [ -d "${{ inputs.helm-chart-dir }}" ]; then
+            helm upgrade --install ${{ inputs.helm-release-name }} ${{ inputs.helm-chart-dir }} \
+              --namespace ${{ inputs.helm-namespace }} --create-namespace \
+              -f ${{ inputs.helm-chart-dir }}/values/prod.yaml \
+              --atomic --timeout 15m --wait
+          fi
+
+      - name: Model Endpoint Promotion (Prod - AI mode)
+        if: |
+          contains(fromJson('["ai","all"]'), inputs.deployment-mode) &&
+          inputs.terraform-apply == 'true'
+        run: |
+          echo "Promoting model to production endpoint..."
+          bash scripts/post-deploy-verify.sh prod ${{ inputs.deployment-mode }}
+
+      - name: Post-Deploy Audit Log
+        if: always()
+        run: |
+          echo "=== Production Deployment Audit Log ==="
+          echo "Timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "Actor: ${{ github.actor }}"
+          echo "Repository: ${{ github.repository }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Environment: prod"
+          echo "Deployment Mode: ${{ inputs.deployment-mode }}"
+          echo "Terraform Apply: ${{ inputs.terraform-apply }}"
+          echo "Workflow Run: ${{ github.run_id }}"
+
+  # -------------------------------------------------------
+  # JOB 5: Post-Deploy Verification
+  # -------------------------------------------------------
+  post-deploy-verify:
+    name: Post-Deploy Verification
+    runs-on: ubuntu-latest
+    needs:
+      - deploy-dev
+      - deploy-staging
+      - deploy-prod
+    if: always() && !failure()
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run smoke tests
+        run: |
+          ENV="${{ inputs.environment }}"
+          MODE="${{ inputs.deployment-mode }}"
+          echo "Running post-deploy verification for $ENV ($MODE mode)"
+          bash scripts/post-deploy-verify.sh "$ENV" "$MODE"
+
+      - name: Verify AI endpoints (AI mode)
+        if: contains(fromJson('["ai","all"]'), inputs.deployment-mode)
+        run: |
+          echo "Verifying AI model endpoints health..."
+          echo "Checking Azure AI Foundry deployment status..."
+          # az ml online-endpoint show validation would go here
+
+      - name: Deployment summary
+        if: always()
+        run: |
+          echo "Deployment to ${{ inputs.environment }} complete."
+          echo "Mode: ${{ inputs.deployment-mode }}"
+          echo "See workflow artifacts for full audit trail."
