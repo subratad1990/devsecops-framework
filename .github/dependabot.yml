@@ -1,0 +1,118 @@
+# Dependabot Configuration
+# Automated dependency updates and security alerts
+# CIS Control: CIS-GH-2.3 - Dependency Management
+# Covers: Python, Node.js, Terraform, Helm, GitHub Actions, Docker
+
+version: 2
+
+updates:
+  # =============================================
+  # GitHub Actions
+  # =============================================
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 10
+    reviewers:
+      - "Zappsec/devsecops-reviewers"
+    labels:
+      - "dependencies"
+      - "github-actions"
+      - "security"
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"
+
+  # =============================================
+  # Python Dependencies
+  # =============================================
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+    open-pull-requests-limit: 10
+    reviewers:
+      - "Zappsec/devsecops-reviewers"
+    labels:
+      - "dependencies"
+      - "python"
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"
+    # Pin ML/AI libraries to avoid supply chain attacks
+    versioning-strategy: "lockfile-only"
+    groups:
+      ai-ml-deps:
+        patterns:
+          - "torch*"
+          - "transformers*"
+          - "langchain*"
+          - "openai*"
+          - "anthropic*"
+          - "semantic-kernel*"
+          - "autogen*"
+          - "huggingface*"
+          - "safetensors*"
+
+  # =============================================
+  # Node.js / npm Dependencies
+  # =============================================
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+    open-pull-requests-limit: 10
+    reviewers:
+      - "Zappsec/devsecops-reviewers"
+    labels:
+      - "dependencies"
+      - "javascript"
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"
+
+  # =============================================
+  # Terraform Provider Updates
+  # =============================================
+  - package-ecosystem: "terraform"
+    directory: "/terraform"
+    schedule:
+      interval: "weekly"
+      day: "wednesday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "Zappsec/devsecops-reviewers"
+    labels:
+      - "dependencies"
+      - "terraform"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"
+
+  # =============================================
+  # Docker Base Image Updates
+  # =============================================
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "wednesday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "Zappsec/devsecops-reviewers"
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"
