@@ -146,7 +146,7 @@ jobs:
 
       - name: Setup Terraform
         if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode)
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: '1.7.x'
 
@@ -240,7 +240,7 @@ jobs:
 
       - name: Setup Terraform
         if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode)
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: '1.7.x'
 
@@ -316,7 +316,7 @@ jobs:
 
       - name: Setup Terraform
         if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode)
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: '1.7.x'
 
