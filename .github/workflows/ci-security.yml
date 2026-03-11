@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Enforce branch naming convention
         run: |
@@ -88,12 +88,12 @@ jobs:
     needs: branch-policy
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Checkout framework (scripts + configs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: subratad1990/devsecops-framework
           ref: main
@@ -165,7 +165,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
@@ -191,10 +191,10 @@ jobs:
     if: contains(fromJson('["infra","ai","all"]'), inputs.deployment-mode || 'infra')
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Checkout framework (scripts + configs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: subratad1990/devsecops-framework
           ref: main
@@ -279,10 +279,10 @@ jobs:
     if: contains(fromJson('["ai","all"]'), inputs.deployment-mode || 'infra')
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Checkout framework (scripts + configs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: subratad1990/devsecops-framework
           ref: main
@@ -342,10 +342,10 @@ jobs:
     if: always()
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Checkout framework (scripts + configs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: subratad1990/devsecops-framework
           ref: main
