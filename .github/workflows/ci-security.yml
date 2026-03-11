@@ -115,7 +115,7 @@ jobs:
           category: secrets-scan
 
       - name: Upload scan artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: gitleaks-results
@@ -260,7 +260,7 @@ jobs:
           category: iac-helm
 
       - name: Upload checkov artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: checkov-results
@@ -320,7 +320,7 @@ jobs:
         run: bash .framework/scripts/hf-source-verify.sh
 
       - name: Upload AI scan results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ai-supply-chain-results
