@@ -111,6 +111,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
+
       - name: Generate SBOM (CycloneDX)
         uses: anchore/sbom-action@v0
         with:
@@ -129,7 +136,14 @@ jobs:
 
       - name: Merge model metadata into SBOM (AI mode)
         if: contains(fromJson('["ai","all"]'), inputs.deployment-mode || 'infra')
-        run: bash scripts/sbom-merge.sh
+        run: bash .framework/scripts/sbom-merge.sh sbom-cyclonedx.json sbom-cyclonedx-merged.json
+
+      - name: Upload merged SBOM artifact (AI mode)
+        uses: actions/upload-artifact@v4
+        if: contains(fromJson('["ai","all"]'), inputs.deployment-mode || 'infra')
+        with:
+          name: sbom-cyclonedx-merged.json
+          path: sbom-cyclonedx-merged.json
 
   # -------------------------------------------------------
   # JOB 3: License Compliance Check

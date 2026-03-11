@@ -70,6 +70,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
+
       - name: Download CI security artifacts
         uses: actions/download-artifact@v4
         with:
@@ -100,7 +107,7 @@ jobs:
 
           # Check SARIF files for CRITICAL/HIGH findings
           if [ -d "gate-check" ]; then
-            bash scripts/severity-gate.sh gate-check/ || {
+            bash .framework/scripts/severity-gate.sh gate-check/ || {
               echo "ERROR: CRITICAL or HIGH security findings detected."
               echo "Deployment blocked. Resolve security issues before deploying."
               exit 1
@@ -121,6 +128,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
 
       - name: Azure Login (OIDC)
         uses: azure/login@v2
@@ -188,9 +202,12 @@ jobs:
         if: |
           contains(fromJson('["ai","all"]'), inputs.deployment-mode) &&
           inputs.terraform-apply == 'true'
-        run: |
-          echo "Deploying AI Foundry resources to dev..."
-          bash scripts/post-deploy-verify.sh dev ${{ inputs.deployment-mode }}
+        env:
+          AI_FOUNDRY_WORKSPACE: ${{ vars.AI_FOUNDRY_WORKSPACE_DEV || '' }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP_DEV || '' }}
+          AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'eastus' }}
+          KUBE_NAMESPACE: ${{ vars.KUBE_NAMESPACE || 'ai-serving' }}
+        run: bash .framework/scripts/ai-foundry-deploy.sh dev ${{ inputs.ai-workload }}
 
   # -------------------------------------------------------
   # JOB 3: Deploy to Staging (requires 1 approval)
@@ -205,6 +222,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
 
       - name: Azure Login (OIDC)
         uses: azure/login@v2
@@ -250,13 +274,16 @@ jobs:
               --atomic --timeout 10m --wait
           fi
 
-      - name: Model Endpoint Promotion (Staging - AI mode)
+      - name: AI Foundry Deploy (Staging)
         if: |
           contains(fromJson('["ai","all"]'), inputs.deployment-mode) &&
           inputs.terraform-apply == 'true'
-        run: |
-          echo "Promoting model to staging endpoint..."
-          bash scripts/post-deploy-verify.sh staging ${{ inputs.deployment-mode }}
+        env:
+          AI_FOUNDRY_WORKSPACE: ${{ vars.AI_FOUNDRY_WORKSPACE_STAGING || '' }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP_STAGING || '' }}
+          AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'eastus' }}
+          KUBE_NAMESPACE: ${{ vars.KUBE_NAMESPACE || 'ai-serving' }}
+        run: bash .framework/scripts/ai-foundry-deploy.sh staging ${{ inputs.ai-workload }}
 
   # -------------------------------------------------------
   # JOB 4: Deploy to Production (requires 2 approvals)
@@ -271,6 +298,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
 
       - name: Azure Login (OIDC)
         uses: azure/login@v2
@@ -316,13 +350,16 @@ jobs:
               --atomic --timeout 15m --wait
           fi
 
-      - name: Model Endpoint Promotion (Prod - AI mode)
+      - name: AI Foundry Deploy (Production)
         if: |
           contains(fromJson('["ai","all"]'), inputs.deployment-mode) &&
           inputs.terraform-apply == 'true'
-        run: |
-          echo "Promoting model to production endpoint..."
-          bash scripts/post-deploy-verify.sh prod ${{ inputs.deployment-mode }}
+        env:
+          AI_FOUNDRY_WORKSPACE: ${{ vars.AI_FOUNDRY_WORKSPACE_PROD || '' }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP_PROD || '' }}
+          AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'eastus' }}
+          KUBE_NAMESPACE: ${{ vars.KUBE_NAMESPACE || 'ai-serving' }}
+        run: bash .framework/scripts/ai-foundry-deploy.sh prod ${{ inputs.ai-workload }}
 
       - name: Post-Deploy Audit Log
         if: always()
@@ -352,12 +389,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
+
       - name: Run smoke tests
         run: |
           ENV="${{ inputs.environment }}"
           MODE="${{ inputs.deployment-mode }}"
           echo "Running post-deploy verification for $ENV ($MODE mode)"
-          bash scripts/post-deploy-verify.sh "$ENV" "$MODE"
+          bash .framework/scripts/post-deploy-verify.sh "$ENV" "$MODE"
 
       - name: Verify AI endpoints (AI mode)
         if: contains(fromJson('["ai","all"]'), inputs.deployment-mode)

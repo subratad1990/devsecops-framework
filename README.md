@@ -59,8 +59,8 @@ Called by your own pipeline. Environment-gated deployments.
 
 Pick the right template for your project:
 
-- **Regular infrastructure**: Use [zapp-infra-template](https://github.com/Zappsec/zapp-infra-template)
-- **AI/ML workloads**: Use [zapp-ai-template](https://github.com/Zappsec/zapp-ai-template)
+- **Regular infrastructure**: Use [zapp-infra-template](https://github.com/subratad1990/devsecops-infra-framework)
+- **AI/ML workloads**: Use [zapp-ai-template](https://github.com/subratad1990/devsecops-ai-framework)
 
 Click the green **"Use this template"** button on either repo.
 
@@ -79,7 +79,7 @@ on:
 
 jobs:
   security:
-    uses: Zappsec/zapp-devsecops-framework/.github/workflows/ci-security.yml@main
+    uses: subratad1990/devsecops-framework/.github/workflows/ci-security.yml@main
     with:
       deployment-mode: "infra"   # infra | ai | app | all
       languages: "python,javascript"
@@ -88,14 +88,14 @@ jobs:
 
   quality:
     needs: security
-    uses: Zappsec/zapp-devsecops-framework/.github/workflows/ci-quality.yml@main
+    uses: subratad1990/devsecops-framework/.github/workflows/ci-quality.yml@main
     with:
       deployment-mode: "infra"
     secrets: inherit
 
   deploy:
     needs: [security, quality]
-    uses: Zappsec/zapp-devsecops-framework/.github/workflows/cd-deployment.yml@main
+    uses: subratad1990/devsecops-framework/.github/workflows/cd-deployment.yml@main
     with:
       deployment-mode: "infra"
       environment: "staging"

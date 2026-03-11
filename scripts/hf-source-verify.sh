@@ -51,26 +51,50 @@ def verify_models(allowlist_path):
     approved_orgs = allowlist.get('approved_organizations', [])
     approved_models = allowlist.get('approved_models', [])
     model_checksums = allowlist.get('model_checksums', {})
-    
+
+    scan_policy = allowlist.get('scan_policy', {})
+    block_on_missing = scan_policy.get('block_on_missing_checksum', False)
+    block_on_blocked_format = scan_policy.get('block_on_blocked_format', True)
+    blocked_formats = set(allowlist.get('blocked_formats', []))
+
+    print(f'Policy: block_on_missing_checksum={block_on_missing}')
+    print(f'Policy: block_on_blocked_format={block_on_blocked_format}')
+
     results = {'passed': [], 'failed': [], 'warnings': []}
-    
+
     # Scan for model files
-    model_extensions = ['.safetensors', '.gguf', '.pt', '.pth', '.onnx', '.bin']
+    model_extensions = ['.safetensors', '.gguf', '.pt', '.pth', '.onnx', '.bin', '.pkl', '.pickle']
     model_files = []
     for root, dirs, files in os.walk('.'):
-        dirs[:] = [d for d in dirs if d != '.git']
+        dirs[:] = [d for d in dirs if d not in {'.git', '__pycache__', 'node_modules'}]
         for f in files:
             if any(f.endswith(ext) for ext in model_extensions):
                 model_files.append(os.path.join(root, f))
-    
+
     if not model_files:
         print('No model files found to verify.')
         return results
-    
+
     for model_path in model_files:
         model_name = os.path.basename(model_path)
+        model_ext = os.path.splitext(model_name)[1].lower()
         print(f'Verifying: {model_path}')
-        
+
+        # Check blocked format policy
+        if model_ext in blocked_formats and block_on_blocked_format:
+            results['failed'].append({
+                'file': model_path,
+                'check': 'blocked_format',
+                'extension': model_ext,
+                'reason': 'Format is in blocked_formats and block_on_blocked_format=true'
+            })
+            print(f'  FAILED: Blocked format {model_ext} for {model_name}')
+            continue
+
+        if model_ext in blocked_formats:
+            results['warnings'].append({'file': model_path, 'check': 'blocked_format_warning', 'extension': model_ext})
+            print(f'  WARNING: Blocked format {model_ext} for {model_name} (block_on_blocked_format=false)')
+
         # Check against checksum registry
         if model_name in model_checksums:
             expected_hash = model_checksums[model_name]
@@ -87,9 +111,18 @@ def verify_models(allowlist_path):
                 })
                 print(f'  FAILED: Checksum mismatch for {model_name}')
         else:
-            results['warnings'].append({'file': model_path, 'check': 'no_checksum_registered'})
-            print(f'  WARNING: No checksum registered for {model_name} - add to allowlist')
-    
+            if block_on_missing:
+                results['failed'].append({
+                    'file': model_path,
+                    'check': 'no_checksum_registered',
+                    'reason': 'block_on_missing_checksum=true in scan_policy'
+                })
+                print(f'  FAILED: No checksum registered for {model_name} (block_on_missing_checksum=true)')
+                print(f'    Add to ai/policies/model-allowlist.yml: model_checksums.{model_name}: "<sha256>"')
+            else:
+                results['warnings'].append({'file': model_path, 'check': 'no_checksum_registered'})
+                print(f'  WARNING: No checksum registered for {model_name} - add to allowlist')
+
     return results
 
 allowlist_path = sys.argv[1] if len(sys.argv) > 1 else 'ai/policies/model-allowlist.yml'

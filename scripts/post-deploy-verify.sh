@@ -7,6 +7,7 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENVIRONMENT="${1:-dev}"
 MODE="${2:-infra}"
 EXIT_CODE=0
@@ -78,14 +79,36 @@ if [[ "${MODE}" == "infra" || "${MODE}" == "ai" || "${MODE}" == "all" ]]; then
     if [ -d "${TF_DIR}" ]; then
       cd "${TF_DIR}"
       terraform init -backend=false > /dev/null 2>&1 || true
-      DRIFT=$(terraform plan -detailed-exitcode -refresh-only 2>&1 || echo "exit_code:$?")
-      if echo "${DRIFT}" | grep -q 'No changes'; then
-        echo "PASSED: No infrastructure drift detected"
-      else
-        echo "WARNING: Potential infrastructure drift detected. Review plan output."
-      fi
+
+      # -detailed-exitcode returns:
+      #   0 = no changes (no drift)
+      #   1 = error (plan failed)
+      #   2 = changes present (drift detected)
+      set +e
+      terraform plan -detailed-exitcode -refresh-only -out=/dev/null 2>&1
+      DRIFT_EXIT=$?
+      set -e
+
+      case ${DRIFT_EXIT} in
+        0)
+          echo "PASSED: No infrastructure drift detected."
+          ;;
+        2)
+          echo "WARNING: Infrastructure drift detected - resources were changed outside CI/CD."
+          echo "Run 'terraform plan -refresh-only' locally to review specific changes."
+          echo "Consider running 'terraform apply -refresh-only' to reconcile state."
+          ;;
+        *)
+          echo "WARNING: Terraform plan returned exit code ${DRIFT_EXIT} - drift detection inconclusive."
+          echo "This may indicate a backend connectivity issue or authentication failure."
+          ;;
+      esac
       cd - > /dev/null
+    else
+      echo "Terraform directory not found at ${TF_DIR} - skipping drift check"
     fi
+  else
+    echo "terraform not found - skipping drift check"
   fi
 fi
 
@@ -133,7 +156,7 @@ if [[ "${MODE}" == "ai" || "${MODE}" == "all" ]]; then
   # Verify no model files were modified post-deployment
   echo ""
   echo "Verifying model file integrity post-deployment..."
-  bash scripts/hf-source-verify.sh 2>/dev/null || echo "WARNING: Model verification inconclusive"
+  bash "${SCRIPT_DIR}/hf-source-verify.sh" 2>/dev/null || echo "WARNING: Model verification inconclusive"
 fi
 
 # =============================================

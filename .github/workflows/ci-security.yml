@@ -92,13 +92,20 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
+
       - name: Run Gitleaks
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
         with:
-          args: --config=.gitleaks/gitleaks.toml --report-format=sarif --report-path=gitleaks-results.sarif
+          args: --config=.framework/.gitleaks/gitleaks.toml --report-format=sarif --report-path=gitleaks-results.sarif
 
       - name: Upload Gitleaks SARIF to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v3
@@ -115,17 +122,43 @@ jobs:
           path: gitleaks-results.sarif
 
   # -------------------------------------------------------
-  # JOB 3: SAST - CodeQL
+  # JOB 3a: Build CodeQL language matrix from inputs.languages
+  # -------------------------------------------------------
+  setup-codeql-matrix:
+    name: Setup CodeQL Matrix
+    runs-on: ubuntu-latest
+    needs: branch-policy
+    if: contains(fromJson('["ai","app","all"]'), inputs.deployment-mode || 'all')
+    outputs:
+      languages: ${{ steps.matrix.outputs.languages }}
+    steps:
+      - name: Build language matrix from inputs
+        id: matrix
+        run: |
+          # Convert comma-separated languages input to JSON array
+          # Falls back to python,javascript,go if not specified
+          LANGS="${{ inputs.languages || 'python,javascript,go' }}"
+          # Strip whitespace and build JSON array
+          JSON=$(python3 -c "
+          import json, sys
+          langs = [l.strip() for l in '${LANGS}'.split(',') if l.strip()]
+          print(json.dumps(langs))
+          ")
+          echo "languages=${JSON}" >> "${GITHUB_OUTPUT}"
+          echo "CodeQL language matrix: ${JSON}"
+
+  # -------------------------------------------------------
+  # JOB 3b: SAST - CodeQL
   # -------------------------------------------------------
   sast-codeql:
     name: SAST - CodeQL (${{ matrix.language }})
     runs-on: ubuntu-latest
-    needs: branch-policy
+    needs: setup-codeql-matrix
     if: contains(fromJson('["ai","app","all"]'), inputs.deployment-mode || 'all')
     strategy:
       fail-fast: false
       matrix:
-        language: [python, javascript, go]
+        language: ${{ fromJson(needs.setup-codeql-matrix.outputs.languages) }}
     permissions:
       security-events: write
       actions: read
@@ -160,6 +193,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
+
       - name: Set up Python for Checkov
         uses: actions/setup-python@v5
         with:
@@ -172,7 +212,7 @@ jobs:
         run: |
           if [ -d "./terraform" ]; then
             checkov -d ./terraform \
-              --config-file .checkov/config.yml \
+              --config-file .framework/.checkov/config.yml \
               --output sarif \
               --output-file-path checkov-terraform.sarif \
               --framework terraform \
@@ -186,7 +226,7 @@ jobs:
         run: |
           if [ -d "./helm" ]; then
             checkov -d ./helm \
-              --config-file .checkov/config.yml \
+              --config-file .framework/.checkov/config.yml \
               --output sarif \
               --output-file-path checkov-helm.sarif \
               --framework helm \
@@ -199,7 +239,7 @@ jobs:
       - name: Run Checkov on Dockerfiles
         run: |
           checkov -d . \
-            --config-file .checkov/config.yml \
+            --config-file .framework/.checkov/config.yml \
             --output sarif \
             --output-file-path checkov-docker.sarif \
             --framework dockerfile \
@@ -241,6 +281,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -266,11 +313,11 @@ jobs:
           fi
 
       - name: Scan for PII in datasets (Presidio)
-        run: bash scripts/dataset-pii-scan.sh
+        run: bash .framework/scripts/dataset-pii-scan.sh
 
       - name: Verify HuggingFace model sources
         if: inputs.model-source == 'huggingface' || inputs.model-source == ''
-        run: bash scripts/hf-source-verify.sh
+        run: bash .framework/scripts/hf-source-verify.sh
 
       - name: Upload AI scan results
         uses: actions/upload-artifact@v4
@@ -289,11 +336,20 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - secrets-scan
+      - sast-codeql
       - iac-scan
+      - ai-supply-chain
     if: always()
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Checkout framework (scripts + configs)
+        uses: actions/checkout@v4
+        with:
+          repository: subratad1990/devsecops-framework
+          ref: main
+          path: .framework
 
       - name: Download all scan artifacts
         uses: actions/download-artifact@v4
@@ -301,28 +357,32 @@ jobs:
           path: scan-results/
 
       - name: Evaluate severity gate
-        run: bash scripts/severity-gate.sh scan-results/
+        run: bash .framework/scripts/severity-gate.sh scan-results/
 
       - name: Post PR security summary
         uses: actions/github-script@v7
         if: github.event_name == 'pull_request' && always()
         with:
           script: |
-            const secretsResult = '${{ needs.secrets-scan.result }}';
-            const iacResult = '${{ needs.iac-scan.result }}';
+            const secretsResult     = '${{ needs.secrets-scan.result }}';
+            const sastResult        = '${{ needs.sast-codeql.result }}';
+            const iacResult         = '${{ needs.iac-scan.result }}';
+            const aiResult          = '${{ needs.ai-supply-chain.result }}';
 
             const icon = (r) => r === 'success' ? '✅' : r === 'skipped' ? '⏭️' : '❌';
 
             const body = [
-              '## 🔒 Security Scan Summary',
+              '## Security Scan Summary',
               '',
               '| Scan | Status |',
               '|---|---|',
               `| Secrets Scan (Gitleaks) | ${icon(secretsResult)} ${secretsResult} |`,
+              `| SAST (CodeQL) | ${icon(sastResult)} ${sastResult} |`,
               `| IaC Scan (Checkov) | ${icon(iacResult)} ${iacResult} |`,
+              `| AI Supply Chain | ${icon(aiResult)} ${aiResult} |`,
               '',
-              '> 📋 Full findings available in the [GitHub Security tab](../security/code-scanning)',
-              '> ⚠️ CRITICAL or HIGH findings will block this PR from merging.',
+              '> Full findings available in the [GitHub Security tab](../security/code-scanning)',
+              '> CRITICAL or HIGH findings will block this PR from merging.',
             ].join('\n');
 
             github.rest.issues.createComment({

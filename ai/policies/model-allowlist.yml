@@ -83,19 +83,21 @@ model_checksums: {}
 # =============================================
 
 scan_policy:
-  # Block pipeline if malicious model file found
+  # Block pipeline if malicious model file found (ModelScan)
   block_on_malicious: true
 
   # Block pipeline if model not from approved org/list
-  block_on_unapproved_source: false  # warn only in initial rollout
+  block_on_unapproved_source: false  # warn only in initial rollout; set true to enforce
 
-  # Block pipeline if using blocked format
+  # Block pipeline if using a blocked format (.pkl, .pickle, .pt, .pth)
   block_on_blocked_format: true
 
-  # Warn if no checksum registered for a model file
-  warn_on_missing_checksum: true
+  # Block pipeline if a model file has no registered SHA256 checksum.
+  # Set to true once all production models are registered in model_checksums above.
+  # When false, missing checksums produce a warning but do not block.
+  block_on_missing_checksum: false
 
-  # Severity level for ModelScan findings
+  # Severity level for ModelScan findings that trigger a block
   block_severity:
     - CRITICAL
     - HIGH

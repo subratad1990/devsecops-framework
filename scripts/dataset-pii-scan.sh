@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # dataset-pii-scan.sh
-# Scans dataset files for PII using Microsoft Presidio
-# Blocks pipeline if PII is found in training datasets
+# Scans dataset files for PII using Microsoft Presidio.
+# Blocks pipeline if PII is found (exit 1) unless PII_SCAN_BLOCK=false is set.
 # Usage: ./scripts/dataset-pii-scan.sh
-# CIS Control: AI Supply Chain - Data Privacy
+# Environment variables:
+#   PII_SCAN_BLOCK  - "true" (default) to block pipeline on PII; "false" to warn only
+# CIS Control: AI Supply Chain - Data Privacy (AI-SC-2.1, AI-SC-2.2)
 
 set -euo pipefail
 
@@ -16,6 +18,8 @@ DATASET_DIRS=("./data" "./datasets" "./ai/data" "./training")
 PII_FOUND=0
 SCANNED_FILES=0
 OUTPUT_FILE="pii-scan-results.json"
+# Set PII_SCAN_BLOCK=false in your workflow env to downgrade to warn-only
+PII_SCAN_BLOCK="${PII_SCAN_BLOCK:-true}"
 
 # Dataset file extensions to scan
 DATASET_EXTENSIONS=(".csv" ".json" ".jsonl" ".txt" ".tsv" ".parquet")
@@ -126,11 +130,19 @@ echo "PII found: ${PII_RESULT}"
 echo ""
 
 if [ "${PII_RESULT}" = "True" ]; then
-  echo "WARNING: PII detected in dataset files."
+  echo "PII DETECTED: Personally identifiable information found in dataset files."
   echo "Review pii-scan-results.json and anonymize data before using for training."
   echo "Recommendation: Use Presidio Anonymizer to replace PII with synthetic data."
-  # WARNING only - do not block pipeline for PII in datasets (warn + report)
-  exit 0
+  echo ""
+  if [ "${PII_SCAN_BLOCK}" = "true" ]; then
+    echo "GATE FAILED: Pipeline blocked due to PII in datasets."
+    echo "Set PII_SCAN_BLOCK=false in your workflow env to downgrade this to a warning."
+    exit 1
+  else
+    echo "PII_SCAN_BLOCK=false - warning only, pipeline continues."
+    echo "WARNING: Datasets with PII should not be used for training without anonymization."
+    exit 0
+  fi
 else
   echo "PII scan PASSED: No PII detected in dataset files."
   exit 0

@@ -17,7 +17,7 @@ updates:
       time: "09:00"
     open-pull-requests-limit: 10
     reviewers:
-      - "Zappsec/devsecops-reviewers"
+      - "subratad1990"
     labels:
       - "dependencies"
       - "github-actions"
@@ -37,7 +37,7 @@ updates:
       time: "09:00"
     open-pull-requests-limit: 10
     reviewers:
-      - "Zappsec/devsecops-reviewers"
+      - "subratad1990"
     labels:
       - "dependencies"
       - "python"
@@ -70,7 +70,7 @@ updates:
       time: "09:00"
     open-pull-requests-limit: 10
     reviewers:
-      - "Zappsec/devsecops-reviewers"
+      - "subratad1990"
     labels:
       - "dependencies"
       - "javascript"
@@ -89,7 +89,7 @@ updates:
       time: "09:00"
     open-pull-requests-limit: 5
     reviewers:
-      - "Zappsec/devsecops-reviewers"
+      - "subratad1990"
     labels:
       - "dependencies"
       - "terraform"
@@ -109,7 +109,7 @@ updates:
       time: "09:00"
     open-pull-requests-limit: 5
     reviewers:
-      - "Zappsec/devsecops-reviewers"
+      - "subratad1990"
     labels:
       - "dependencies"
       - "docker"

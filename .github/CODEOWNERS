@@ -6,44 +6,44 @@
 # =============================================
 # DEFAULT - All files require DevSecOps review
 # =============================================
-* @Zappsec/devsecops-reviewers
+* @subratad1990
 
 # =============================================
 # PIPELINE FILES - Require security team review
 # =============================================
-.github/workflows/            @Zappsec/devsecops-reviewers @Zappsec/security-team
-.github/dependabot.yml        @Zappsec/devsecops-reviewers @Zappsec/security-team
-.github/CODEOWNERS            @Zappsec/devsecops-reviewers @Zappsec/security-team
+.github/workflows/            @subratad1990
+.github/dependabot.yml        @subratad1990
+.github/CODEOWNERS            @subratad1990
 
 # =============================================
 # SECURITY CONFIGS - Require security team review
 # =============================================
-.gitleaks/                    @Zappsec/security-team
-.checkov/                     @Zappsec/security-team
-policies/                     @Zappsec/security-team @Zappsec/devsecops-reviewers
+.gitleaks/                    @subratad1990
+.checkov/                     @subratad1990
+policies/                     @subratad1990
 
 # =============================================
 # TERRAFORM - Require infra team + security
 # =============================================
-terraform/                    @Zappsec/infra-team @Zappsec/security-team
+terraform/                    @subratad1990
 
 # =============================================
 # HELM CHARTS - Require infra team + security
 # =============================================
-helm/                         @Zappsec/infra-team @Zappsec/security-team
+helm/                         @subratad1990
 
 # =============================================
 # AI WORKLOADS - Require AI + security teams
 # =============================================
-ai/                           @Zappsec/ai-team @Zappsec/security-team
+ai/                           @subratad1990
 
 # =============================================
 # SCRIPTS - Require security team review
 # =============================================
-scripts/                      @Zappsec/security-team
+scripts/                      @subratad1990
 
 # =============================================
 # COMPLIANCE DOCS - Require security + management
 # =============================================
-SECURITY.md                   @Zappsec/security-team
-COMPLIANCE.md                 @Zappsec/security-team
+SECURITY.md                   @subratad1990
+COMPLIANCE.md                 @subratad1990
